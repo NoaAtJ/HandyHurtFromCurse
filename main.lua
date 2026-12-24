@@ -7,6 +7,7 @@ HHC = RegisterMod("HHC", 1)
 HHC.doorTypes = {}        -- [DoorSlot] = RoomType：当前房间每扇门通向的房间类型
 HHC.curseDoorSlot = nil   -- 通向刺房的门槽位（DoorSlot）
 HHC.curseDoorPos = nil    -- 刺房门坐标（Vector）
+HHC.inCurseRoom = false   -- 当前是否在刺房内
 
 -- ===== 函数 =====
 
@@ -39,7 +40,16 @@ function HHC:step()
         return
     end
 
-    HHC:scanDoors()
+    if room:GetType() == RoomType.ROOM_CURSE then
+        -- 情况一：人在刺房内
+        HHC.inCurseRoom = true
+        HHC.curseDoorSlot = nil
+        HHC.curseDoorPos = nil
+    else
+        -- 情况二：人在其他房间 → 找通向刺房的门
+        HHC.inCurseRoom = false
+        HHC:scanDoors()
+    end
 end
 
 -- ===== 回调注册 =====
