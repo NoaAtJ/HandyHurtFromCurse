@@ -1,8 +1,8 @@
-# HandyHurtFromCurse
+# 刺门卖血优化（Curse Door Pin — Self-Damage QoL）
 
-**HandyHurtFromCurse（HHC）** 是《以撒的结合：忏悔+》（Repentance+）的 Lua 模组。
+**刺门卖血优化（Curse Door Pin — Self-Damage QoL，CDP）** 是《以撒的结合：忏悔+》（Repentance+）的 Lua 模组。
 
-用途让角色能稳定地停在**刺房门**（诅咒房的门）前，方便地持续承受刺门伤害，用于“卖血”或触发受伤类效果。
+用途是让角色能稳定地停在**刺房门**（诅咒房的门）前，方便地持续承受刺门伤害，用于“卖血”或触发受伤类效果。
 
 ## 玩家须知
 
@@ -50,7 +50,7 @@
 
 ## 实现概要
 
-- 进入新房间时扫描所有门，记录 `HHC.curseDoorSlot` / `HHC.curseDoorPos` 数组；隐藏房连接的门不记录。
+- 进入新房间时扫描所有门，记录 `CDP.curseDoorSlot` / `CDP.curseDoorPos` 数组；隐藏房连接的门不记录。
 - `MC_ENTITY_TAKE_DMG` 检测到某玩家受到 `DAMAGE_CURSED_DOOR` 伤害，且房间已清、未按移动键、当前未被固定时，设置该玩家的 `pinPending`。
 - `step()` 每帧检查房间是否清空，并遍历当前所有玩家；需要固定时各自选择最近的刺门，计算门前 10 距离的位置，持续设置该玩家位置并清零速度。
 - 按下移动键或进入新房间时解除对应玩家的固定。
