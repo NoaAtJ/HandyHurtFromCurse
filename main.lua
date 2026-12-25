@@ -4,14 +4,17 @@
 HHC = RegisterMod("HHC", 1)
 
 -- ===== 总体变量 =====
-HHC.doorTypes = {}        -- [DoorSlot] = RoomType：当前房间每扇门通向的房间类型
-HHC.curseDoorSlot = {}    -- 有刺房门的槽位数组（DoorSlot）
-HHC.curseDoorPos = {}     -- 有刺房门的坐标数组（Vector）
-HHC.inCurseRoom = false   -- 当前是否在刺房内
-HHC.room = nil            -- 当前房间（进入新房间时更新）
-HHC.pinPending = false     -- 满足条件，等待在 step 中固定
-HHC.isPinned = false       -- 当前是否正在固定人物
-HHC.pinPos = nil           -- 固定位置（Vector）
+HHC.game = Game()              -- 游戏对象
+HHC.playernum = 1              -- 当前玩家数量
+HHC.player = {Isaac.GetPlayer(0)} -- 当前玩家列表（[1] = 玩家 0，[2] = 玩家 1 ...）
+HHC.doorTypes = {}             -- [DoorSlot] = RoomType：当前房间每扇门通向的房间类型
+HHC.curseDoorSlot = {}         -- 有刺房门的槽位数组（DoorSlot）
+HHC.curseDoorPos = {}          -- 有刺房门的坐标数组（Vector）
+HHC.inCurseRoom = false        -- 当前是否在刺房内
+HHC.room = nil                 -- 当前房间（进入新房间时更新）
+HHC.pinPending = {}            -- [玩家指针哈希] = 是否已满足条件，等待固定
+HHC.isPinned = {}              -- [玩家指针哈希] = 当前是否正在固定
+HHC.pinPos = {}                -- [玩家指针哈希] = 固定位置（Vector）
 
 -- ===== 函数 =====
 
@@ -35,7 +38,7 @@ end
 
 -- 扫描当前房间所有门，记录类型，并找出有刺的门
 function HHC:scanDoors()
-    local room = Game():GetRoom()
+    local room = HHC.room
 
     HHC.doorTypes = {}
     HHC.curseDoorSlot = {}
@@ -53,20 +56,14 @@ function HHC:scanDoors()
     end
 end
 
--- 是否有任一移动方向键被按住
+-- 该玩家是否按住任一移动方向键
 function HHC:isMovementKeyPressed(player)
-    local controllerIndexes = { -1, player.ControllerIndex }
+    local controllerIndex = player.ControllerIndex
 
-    for _, controllerIndex in ipairs(controllerIndexes) do
-        if Input.IsActionPressed(ButtonAction.ACTION_LEFT, controllerIndex)
-            or Input.IsActionPressed(ButtonAction.ACTION_RIGHT, controllerIndex)
-            or Input.IsActionPressed(ButtonAction.ACTION_UP, controllerIndex)
-            or Input.IsActionPressed(ButtonAction.ACTION_DOWN, controllerIndex) then
-            return true
-        end
-    end
-
-    return false
+    return Input.IsActionPressed(ButtonAction.ACTION_LEFT, controllerIndex)
+        or Input.IsActionPressed(ButtonAction.ACTION_RIGHT, controllerIndex)
+        or Input.IsActionPressed(ButtonAction.ACTION_UP, controllerIndex)
+        or Input.IsActionPressed(ButtonAction.ACTION_DOWN, controllerIndex)
 end
 
 -- 根据刺门槽位，计算人物要固定在刺门前 10 距离处的位置
@@ -118,22 +115,29 @@ function HHC:isReadyToPin(entity, amount, flags, source, countdown)
     end
 
     if (flags & DamageFlag.DAMAGE_CURSED_DOOR) ~= 0 then
+        local playerKey = GetPtrHash(player)
+
         if HHC.room and HHC.room:IsClear()
             and not HHC:isMovementKeyPressed(player)
-            and not HHC.isPinned then
-            HHC.pinPending = true
+            and not HHC.isPinned[playerKey] then
+            HHC.pinPending[playerKey] = true
         end
     end
 end
 
--- 进入新房间时刷新房间状态和门数据
+-- 进入新房间时刷新房间状态、玩家列表和门数据
 function HHC:new_room()
-    HHC.room = Game():GetRoom()
+    HHC.playernum = HHC.game:GetNumPlayers()
+    HHC.room = HHC.game:GetRoom()
 
     HHC.inCurseRoom = HHC.room:GetType() == RoomType.ROOM_CURSE
-    HHC.pinPending = false
-    HHC.isPinned = false
-    HHC.pinPos = nil
+    HHC.pinPending = {}
+    HHC.isPinned = {}
+    HHC.pinPos = {}
+
+    for i = 1, HHC.playernum do
+        HHC.player[i] = Isaac.GetPlayer(i - 1)
+    end
 
     HHC:scanDoors()
 end
@@ -145,11 +149,6 @@ function HHC:step()
     if not HHC.room then
         error("HHC: 房间未识别")
     end
-
-   local player = Isaac.GetPlayer(0)
-    if not player then
-         error("HHC: 人物未识别")
-    end
     --]]
 
     -- 房间没清完就不进行下一步
@@ -157,27 +156,37 @@ function HHC:step()
         return
     end
 
-    -- 收到刺门伤害且满足条件：选最近的刺门，算出固定位置
-    if HHC.pinPending then
-        HHC.pinPending = false
+    for i = 1, HHC.playernum do
+        local pl = HHC.player[i]
+        if pl then
+            local playerKey = GetPtrHash(pl)
 
-        local nearestIndex = HHC:findNearestSpikedDoor(player.Position)
-        if nearestIndex then
-            local slot = HHC.curseDoorSlot[nearestIndex]
-            local doorPos = HHC.curseDoorPos[nearestIndex]
-            HHC.pinPos = HHC:getPinPosition(slot, doorPos, player.Position)
-            HHC.isPinned = HHC.pinPos ~= nil
-        end
-    end
+            -- 收到刺门伤害且满足条件：选最近的刺门，算出固定位置
+            if HHC.pinPending[playerKey] then
+                HHC.pinPending[playerKey] = false
 
-    -- 固定中：按住移动键则解除，否则每帧固定在刺门前
-    if HHC.isPinned then
-        if HHC:isMovementKeyPressed(player) then
-            HHC.isPinned = false
-            HHC.pinPos = nil
-        elseif HHC.pinPos then
-            player.Position = HHC.pinPos
-            player.Velocity = Vector(0, 0)
+                local nearestIndex = HHC:findNearestSpikedDoor(pl.Position)
+                if nearestIndex then
+                    local slot = HHC.curseDoorSlot[nearestIndex]
+                    local doorPos = HHC.curseDoorPos[nearestIndex]
+                    HHC.pinPos[playerKey] = HHC:getPinPosition(slot, doorPos, pl.Position)
+                    HHC.isPinned[playerKey] = HHC.pinPos[playerKey] ~= nil
+                else
+                    HHC.pinPos[playerKey] = nil
+                    HHC.isPinned[playerKey] = false
+                end
+            end
+
+            -- 固定中：按住移动键则解除，否则每帧固定在刺门前
+            if HHC.isPinned[playerKey] then
+                if HHC:isMovementKeyPressed(pl) then
+                    HHC.isPinned[playerKey] = false
+                    HHC.pinPos[playerKey] = nil
+                elseif HHC.pinPos[playerKey] then
+                    pl.Position = HHC.pinPos[playerKey]
+                    pl.Velocity = Vector(0, 0)
+                end
+            end
         end
     end
 end
