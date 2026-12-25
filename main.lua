@@ -8,6 +8,7 @@ HHC.doorTypes = {}        -- [DoorSlot] = RoomType：当前房间每扇门通向
 HHC.curseDoorSlot = nil   -- 有刺房门的槽位（DoorSlot）
 HHC.curseDoorPos = nil    -- 有刺房门的坐标（Vector）
 HHC.inCurseRoom = false   -- 当前是否在刺房内
+HHC.room = nil            -- 当前房间（进入新房间时更新）
 
 -- ===== 函数 =====
 
@@ -49,25 +50,30 @@ function HHC:scanDoors()
     end
 end
 
+-- 进入新房间时刷新房间状态和门数据
+function HHC:new_room()
+    HHC.room = Game():GetRoom()
+
+    HHC.inCurseRoom = HHC.room:GetType() == RoomType.ROOM_CURSE
+    HHC:scanDoors()
+end
+
 -- 主函数：每帧执行
 function HHC:step()
-    local room = Game():GetRoom()
-
-    -- 房间没清完就不加载
-    if not room:IsClear() then
+    if not HHC.room then
         return
     end
 
-    if room:GetType() == RoomType.ROOM_CURSE then
-        -- 情况一：人在刺房内 → 也要检测房门（隐藏房相连的门没有刺）
-        HHC.inCurseRoom = true
-        HHC:scanDoors()
-    else
-        -- 情况二：人在其他房间 → 找通向刺房的门
-        HHC.inCurseRoom = false
-        HHC:scanDoors()
+    -- 房间没清完就不进行下一步
+    if not HHC.room:IsClear() then
+        return
     end
+
+    -- 每帧逻辑直接使用 new_room 扫描好的全局变量：
+    -- HHC.room / HHC.doorTypes / HHC.curseDoorSlot / HHC.curseDoorPos / HHC.inCurseRoom
 end
 
 -- ===== 回调注册 =====
+HHC:AddCallback(ModCallbacks.MC_POST_NEW_ROOM, HHC.new_room)
+HHC:AddCallback(ModCallbacks.MC_USE_CARD, HHC.new_room)
 HHC:AddCallback(ModCallbacks.MC_POST_UPDATE, HHC.step)
