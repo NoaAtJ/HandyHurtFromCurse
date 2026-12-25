@@ -60,9 +60,12 @@ end
 
 -- 主函数：每帧执行
 function HHC:step()
+
+    --[[调试用]]
     if not HHC.room then
-        return
+        error("HHC: 房间未识别")
     end
+    --]]
 
     -- 房间没清完就不进行下一步
     if not HHC.room:IsClear() then
